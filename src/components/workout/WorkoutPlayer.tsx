@@ -2,7 +2,8 @@ import { useRef, useEffect, useState } from 'react';
 import { useWorkoutAudio } from '@/hooks/useWorkoutAudio';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/use-toast';
-import { Play, Pause, SkipForward, StopCircle, SkipBack, FastForward } from 'lucide-react';
+import { resolvePauseResumeAction } from '@/lib/workoutAudioUtils';
+import { Play, Pause, SkipForward, StopCircle, FastForward } from 'lucide-react';
 
 interface WorkoutPlayerProps {
   workoutContent: string;
@@ -17,6 +18,7 @@ export function WorkoutPlayer({ workoutContent, apiKey, voiceId }: WorkoutPlayer
   const hasWorkout = currentContent.length > 0;
   const isReady = !!(apiKey && voiceId && hasWorkout);
   const autoStartRef = useRef(false);
+  const [wasPaused, setWasPaused] = useState(false);
 
   // Initialize workout audio hook
   const {
@@ -28,6 +30,8 @@ export function WorkoutPlayer({ workoutContent, apiKey, voiceId }: WorkoutPlayer
     stop,
     nextExercise,
     nextPhase,
+    pause,
+    resume,
     progress,
     totalPhases
   } = useWorkoutAudio(currentContent, {
@@ -61,9 +65,9 @@ export function WorkoutPlayer({ workoutContent, apiKey, voiceId }: WorkoutPlayer
         stop();
       }
       
-      // Don't auto-start when new content is received
-      // The user should explicitly start the workout
-      autoStartRef.current = false;
+      // Request auto-start on next voice chat disconnect for newly generated plans.
+      autoStartRef.current = true;
+      setWasPaused(false);
       
       toast({
         title: "Workout Updated",
@@ -93,16 +97,21 @@ export function WorkoutPlayer({ workoutContent, apiKey, voiceId }: WorkoutPlayer
     };
   }, [isReady, isPlaying, start]);
 
-  // Do not auto-start when content changes - removed auto-start logic to prevent
-  // unwanted disconnection after workout plan generation
-  // The user must explicitly start the workout either by saying "I'm ready"
-  // to the voice agent or by pressing the play button
-
   const handlePauseResume = () => {
-    if (isPlaying) {
-      stop();
+    const action = resolvePauseResumeAction(isPlaying);
+
+    if (action === "pause") {
+      pause();
+      setWasPaused(true);
+      return;
+    }
+
+    if (wasPaused) {
+      resume();
+      setWasPaused(false);
     } else {
       start();
+      setWasPaused(false);
     }
   };
 
@@ -131,7 +140,10 @@ export function WorkoutPlayer({ workoutContent, apiKey, voiceId }: WorkoutPlayer
           variant="outline"
           size="icon"
           className="h-10 w-10 rounded-full"
-          onClick={stop}
+          onClick={() => {
+            setWasPaused(false);
+            stop();
+          }}
           disabled={!isReady || !isPlaying}
           title="Stop"
         >

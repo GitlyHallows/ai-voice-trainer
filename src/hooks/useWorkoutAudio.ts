@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { synthesizeSpeech } from '@/lib/elevenlabs';
 import { workoutParser, type Workout, type Exercise, type Phase } from '@/lib/workoutParser';
+import { shouldStopAfterCompletion } from '@/lib/workoutAudioUtils';
 import { useToast } from '@/components/ui/use-toast';
 
 export interface WorkoutAudioConfig {
@@ -304,11 +305,29 @@ export function useWorkoutAudio(workoutContent: string, config: WorkoutAudioConf
       // Workout complete
       console.log('Workout complete');
       
-      if (phase.voiceInstructions?.end) {
-        queueAudio(phase.voiceInstructions.end, 'workout-end');
+      const endMessage = phase.voiceInstructions?.end;
+      const hasEndMessage = Boolean(endMessage);
+
+      if (endMessage) {
+        queueAudio(endMessage, 'workout-end');
       }
-      
-      stopPlayback();
+
+      const stopWhenCompletionAudioFinishes = () => {
+        if (
+          shouldStopAfterCompletion({
+            hasEndMessage,
+            queueLength: audioQueueRef.current.length,
+            isPlayingAudio: isPlayingAudioRef.current
+          })
+        ) {
+          stopPlayback();
+          return;
+        }
+
+        timerRef.current = setTimeout(stopWhenCompletionAudioFinishes, 100);
+      };
+
+      stopWhenCompletionAudioFinishes();
       return;
     }
     
@@ -519,6 +538,73 @@ export function useWorkoutAudio(workoutContent: string, config: WorkoutAudioConf
     }
   }, [queueAudio, queueExerciseInstructions]);
 
+  const pausePlayback = useCallback(() => {
+    if (!audioStateRef.current.isPlaying) {
+      return;
+    }
+
+    console.log('Pausing workout playback');
+
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+
+    audioQueueRef.current = [];
+    isPlayingAudioRef.current = false;
+
+    audioStateRef.current = { ...audioStateRef.current, isPlaying: false };
+    setAudioState((prev) => ({ ...prev, isPlaying: false }));
+
+    if (config.audioElement) {
+      config.audioElement.pause();
+      config.audioElement.currentTime = 0;
+    }
+  }, [config.audioElement]);
+
+  const resumePlayback = useCallback(() => {
+    if (!workoutRef.current || audioStateRef.current.isPlaying) {
+      return;
+    }
+
+    console.log('Resuming workout playback');
+
+    const resumedState = { ...audioStateRef.current, isPlaying: true };
+    audioStateRef.current = resumedState;
+    setAudioState(resumedState);
+
+    audioQueueRef.current = [];
+    isPlayingAudioRef.current = false;
+
+    const phase = workoutRef.current.phases[resumedState.currentPhase];
+    const exercise = phase?.exercises?.[resumedState.currentExercise];
+    if (!exercise) {
+      return;
+    }
+
+    queueExerciseInstructions(exercise);
+
+    if (exercise.duration) {
+      const durationMs = exercise.duration * 1000;
+
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+      }
+
+      timerRef.current = setTimeout(() => {
+        if (exercise.voiceInstructions?.end) {
+          queueAudio(exercise.voiceInstructions.end, 'exercise-end');
+        }
+
+        setTimeout(() => {
+          if (audioStateRef.current.isPlaying) {
+            moveToNextExercise();
+          }
+        }, 1000);
+      }, durationMs + 1000);
+    }
+  }, [queueExerciseInstructions, queueAudio, moveToNextExercise]);
+
   return {
     isPlaying: audioState.isPlaying,
     currentPhase: audioState.currentPhase,
@@ -528,6 +614,8 @@ export function useWorkoutAudio(workoutContent: string, config: WorkoutAudioConf
     totalPhases: workoutRef.current?.phases.length || 0,
     start: startPlayback,
     stop: stopPlayback,
+    pause: pausePlayback,
+    resume: resumePlayback,
     nextExercise: moveToNextExercise,
     nextPhase: moveToNextPhase
   };

@@ -81,7 +81,8 @@ class WorkoutParser {
     let exerciseCount = 0;
 
     for (let i = 0; i < lines.length; i++) {
-      const line = lines[i].trim();
+      const rawLine = lines[i];
+      const line = rawLine.trim();
       
       // Parse phase headers
       if (line.startsWith('# ')) {
@@ -111,10 +112,10 @@ class WorkoutParser {
       }
 
       if (inYamlFrontMatter) {
-        if (line.startsWith('title:')) {
+        if (rawLine.startsWith('title:')) {
           workout.title = line.split('title:')[1].trim().replace(/"/g, '');
         }
-        if (line.startsWith('duration:')) {
+        if (rawLine.startsWith('duration:')) {
           const duration = parseInt(line.split('duration:')[1].trim());
           if (!isNaN(duration)) {
             workout.duration = duration;
@@ -148,6 +149,7 @@ class WorkoutParser {
 
       // Parse phase headers and metadata
       if (line.startsWith('# ')) {
+        currentExercise = null;
         const phaseName = line.substring(2).split('Phase')[0].trim();
         currentPhase = workout.phases.find(p => p.name === phaseName) || {
           name: phaseName,
@@ -182,12 +184,13 @@ class WorkoutParser {
       }
       if (line.includes('**[VOICE_END]**:') && currentPhase) {
         currentPhase.voiceInstructions = currentPhase.voiceInstructions || {};
+        const voiceEndValue = line.split('**[VOICE_END]**:')[1]?.trim() || '';
         
         // Handle array format for VOICE_END
-        if (line.includes('[') && line.includes(']')) {
+        if (voiceEndValue.startsWith('[')) {
           try {
             // Find the entire array expression, which may span multiple lines
-            let arrayText = line.split('**[VOICE_END]**:')[1].trim();
+            let arrayText = voiceEndValue;
             
             // If the array doesn't end on this line, look ahead
             if (arrayText.includes('[') && !arrayText.endsWith(']')) {
@@ -215,7 +218,9 @@ class WorkoutParser {
             currentPhase.voiceInstructions.end = "Excellent work completing your workout!";
           }
         } else {
-          currentPhase.voiceInstructions.end = extractVoiceInstruction(line, 'VOICE_END');
+          currentPhase.voiceInstructions.end =
+            extractVoiceInstruction(line, 'VOICE_END') ||
+            voiceEndValue.replace(/^"|"$/g, '');
         }
       }
 
@@ -234,22 +239,24 @@ class WorkoutParser {
 
       // Parse exercise details
       if (currentExercise) {
-        if (line.includes('exercise_type:')) {
-          currentExercise.exerciseType = line.split('exercise_type:')[1].trim().replace(/"/g, '');
+        const exerciseTypeMatch = line.match(/^- exercise_type:\s*"([^"]+)"/);
+        if (exerciseTypeMatch) {
+          currentExercise.exerciseType = exerciseTypeMatch[1];
         }
-        if (line.includes('sets:')) {
-          currentExercise.sets = parseInt(line.split('sets:')[1].trim());
+        const setsMatch = line.match(/^- sets:\s*(\d+)/);
+        if (setsMatch) {
+          currentExercise.sets = parseInt(setsMatch[1], 10);
         }
-        if (line.includes('reps:') || line.includes('reps_per_set:')) {
-          const repsStr = line.includes('reps:') ? line.split('reps:')[1] : line.split('reps_per_set:')[1];
-          const reps = parseInt(repsStr.trim());
+        const repsMatch = line.match(/^- (?:reps|reps_per_set):\s*(\d+)/);
+        if (repsMatch) {
+          const reps = parseInt(repsMatch[1], 10);
           if (!isNaN(reps)) {
             currentExercise.reps = reps;
           }
         }
-        if (line.includes('duration:') || line.includes('duration_per_set:')) {
-          const durationStr = line.includes('duration:') ? line.split('duration:')[1] : line.split('duration_per_set:')[1];
-          const duration = parseInt(durationStr.trim());
+        const durationMatch = line.match(/^- (?:duration|duration_per_set):\s*(\d+)/);
+        if (durationMatch) {
+          const duration = parseInt(durationMatch[1], 10);
           if (!isNaN(duration)) {
             currentExercise.duration = duration;
           }
@@ -257,6 +264,13 @@ class WorkoutParser {
         if (line.includes('timing:')) {
           const timing = line.split('timing:')[1].trim().replace(/"/g, '');
           currentExercise.timing = parseTimingField(timing);
+          if (!currentExercise.duration) {
+            const timingDuration =
+              parseTimeToSeconds(currentExercise.timing.end) - parseTimeToSeconds(currentExercise.timing.start);
+            if (timingDuration > 0) {
+              currentExercise.duration = timingDuration;
+            }
+          }
         }
 
         // Parse voice instructions

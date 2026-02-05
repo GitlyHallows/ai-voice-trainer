@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/use-toast";
+import { shouldOpenApiKeyDialogFromSettings } from "./VoiceSelect.logic";
 
 interface Props {
   value?: string;
@@ -98,6 +99,15 @@ const VoiceSelect = ({
     } finally {
       setSaveInProgress(false);
     }
+  };
+
+  const handleSettingsAction = () => {
+    if (shouldOpenApiKeyDialogFromSettings(apiKey)) {
+      setShowApiKeyDialog(true);
+      return;
+    }
+
+    onSettingsClick?.();
   };
 
   const handleTestVoice = async () => {
@@ -190,7 +200,7 @@ const VoiceSelect = ({
         <Button
           variant="outline"
           size="icon"
-          onClick={onSettingsClick}
+          onClick={handleSettingsAction}
           disabled={disabled}
         >
           <Settings2 className="h-4 w-4" />

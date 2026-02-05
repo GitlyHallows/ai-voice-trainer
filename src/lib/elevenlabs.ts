@@ -163,8 +163,9 @@ export async function synthesizeSpeech(text: string, config: ElevenLabsConfig): 
 
 // Utility function to validate API key format
 export function isValidApiKey(apiKey: string): boolean {
-  // ElevenLabs API keys typically start with 'sk_' and are followed by a hex string
-  return /^sk_[a-f0-9]{40}$/.test(apiKey);
+  // ElevenLabs keys are prefixed with "sk_" and use hex characters.
+  // Key length has changed over time, so accept the current observed range.
+  return /^sk_[a-fA-F0-9]{40,64}$/.test(apiKey);
 }
 
 // Utility function to create an audio element from a blob
